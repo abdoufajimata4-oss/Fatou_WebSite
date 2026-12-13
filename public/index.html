@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{var t=JSON.parse(localStorage.getItem("mf-theme"));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<title>Maison Fatou</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,300;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a href="#" class="logo">MAISON FATOU</a>
+  <nav><a href="#collection">Collection</a><a href="#maison">La maison</a></nav>
+  <button class="ic" id="bTheme" aria-label="Passer en mode sombre">☾</button>
+  <button class="ic" id="bFav" aria-label="Voir les favoris">♥<span class="badge" id="nFav">0</span></button>
+  <button class="ic" id="bCart" aria-label="Ouvrir le panier">Panier<span class="badge" id="nCart">0</span></button>
+</header>
+
+<section class="hero">
+  <img src="A.jpg" alt="Image de la collection" class="hero-image" />
+  <div class="hero-content">
+      <div class="hero-left">
+          <h1>L'élégance<br>dans sa forme<br><em>la plus pure</em></h1>
+          <p class="hero-sub">Des pièces conçues pour durer. Des silhouettes pensées pour vous.</p>
+      </div>
+  </div>
+</section>
+
+<section id="collection">
+  <h2>La collection</h2>
+  <div class="tools" id="chips"></div>
+  <div class="tools">
+    <select id="sort" aria-label="Trier"><option value="">Trier par</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option><option value="az">Nom A–Z</option></select>
+    <input id="q" type="search" placeholder="Rechercher une pièce">
+  </div>
+  <div class="grid" id="grid"><p class="empty">Chargement…</p></div>
+</section>
+
+<section class="about" id="maison">
+  <div><h2>Éthique</h2><p>Des matières choisies et des ateliers locaux.</p></div>
+  <div><h2>Durable</h2><p>Des coupes intemporelles, faites pour être portées longtemps.</p></div>
+  <div><h2>Livraison</h2><p>Paiement à la livraison ou par Mobile Money.</p></div>
+</section>
+
+<footer><span>© 2026 Maison Fatou</span><span>Mentions légales · Confidentialité · CGV</span></footer>
+
+<div id="ov"></div>
+<aside id="cart" aria-label="Panier">
+  <div class="ah"><h2 style="margin:0">Votre panier</h2><button class="ic" id="xCart" aria-label="Fermer le panier">✕</button></div>
+  <div id="items"></div>
+  <div class="tot"><span>Total</span><span id="total"></span></div>
+  <form id="co">
+    <input name="name" placeholder="Votre nom" required maxlength="100">
+    <input name="phone" type="tel" placeholder="Téléphone (WhatsApp)" required maxlength="30">
+    <input name="address" placeholder="Adresse de livraison (quartier, repère)" maxlength="300">
+    <button class="btn" id="order" type="submit">Passer la commande</button>
+  </form>
+</aside>
+<div id="lb" class="lb" role="dialog" aria-modal="true" aria-label="Image agrandie" hidden>
+  <button class="lb-x" aria-label="Fermer">✕</button>
+  <img id="lbImg" alt="">
+  <p id="lbCap"></p>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+const $=s=>document.querySelector(s), fmt=n=>Number(n).toLocaleString("fr-FR")+" F CFA";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let P=[],cfg={},cart=load("mf-cart",[]),favs=load("mf-favs",[]),sel={},selC={},cat="Tous",onlyFav=false;
+const find=id=>P.find(p=>p.id===id);
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2200)}
+
+async function init(){
+  try{[P,cfg]=await Promise.all([fetch("/api/products").then(r=>r.json()),fetch("/api/config").then(r=>r.json())])}
+  catch(e){$("#grid").innerHTML='<p class="empty">Impossible de charger les produits. Vérifiez votre connexion et rechargez la page.</p>';return}
+  P.forEach(p=>{
+    const[sp,cp]=String(p.sizes||"").split("|");
+    p.sz=sp?sp.split(",").map(x=>x.trim()).filter(Boolean):["Unique"];
+    p.cl=String(cp??p.colors??"").split(",").map(c=>c.trim()).filter(Boolean);
+  });
+  const productIds=new Map(P.map(p=>[String(p.id),p.id]));
+  favs=Array.isArray(favs)?[...new Set(favs.map(id=>productIds.get(String(id))).filter(id=>id!==undefined))]:[];
+  save("mf-favs",favs);
+  cart=cart.filter(l=>find(l.id));chips();render();drawCart();
+}
+function chips(){$("#chips").innerHTML=["Tous","Femme","Homme"].map(c=>`<button class="chip ${c===cat&&!onlyFav?"on":""}" data-c="${c}">${c}</button>`).join("")+`<button class="chip ${onlyFav?"on":""}" data-c="fav">Favoris</button>`}
+$("#chips").onclick=e=>{const c=e.target.dataset.c;if(!c)return;onlyFav=c==="fav";if(!onlyFav)cat=c;chips();render()};
+$("#bFav").onclick=()=>{onlyFav=!onlyFav;chips();render();$("#collection").scrollIntoView()};
+$("#q").oninput=render;$("#sort").onchange=render;
+
+function render(){
+  const q=$("#q").value.trim().toLowerCase(),s=$("#sort").value;
+  let r=P.filter(p=>(onlyFav?favs.includes(p.id):cat==="Tous"||p.gender===cat.toLowerCase())&&(p.name+" "+p.category).toLowerCase().includes(q));
+  if(s==="asc")r.sort((a,b)=>a.price-b.price);if(s==="desc")r.sort((a,b)=>b.price-a.price);if(s==="az")r.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+  $("#grid").innerHTML=r.length?r.map(p=>{const sz=sel[p.id]||p.sz[0],co=selC[p.id]||p.cl[0]||"",fav=favs.includes(p.id);
+    return `<article class="card"><div class="pic" style="background:hsl(${(p.id*47)%360} 25% 32%)"><span class="i">${esc(p.name[0])}</span>
+    ${p.image?`<img src="/uploads/${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">`:""}
+    ${p.is_new?'<span class="tag">Nouveau</span>':""}
+    <button class="fav ${fav?"on":""}" data-fav="${p.id}" aria-label="Favori">${fav?"♥":"♡"}</button></div>
+    <div class="inf"><b>${esc(p.name)}</b><span class="pr">${esc(p.category)} · ${fmt(p.price)}</span>
+    <div class="sz" aria-label="Taille">${p.sz.map(x=>`<button class="${x===sz?"on":""}" data-sz="${p.id}|${esc(x)}">${esc(x)}</button>`).join("")}</div>
+    ${p.cl.length?`<div class="sz" aria-label="Couleur">${p.cl.map(x=>`<button class="${x===co?"on":""}" data-cl="${p.id}|${esc(x)}">${esc(x)}</button>`).join("")}</div>`:""}
+    <button class="add" data-add="${p.id}">Ajouter au panier</button></div></article>`}).join("")
+    :'<p class="empty">Aucune pièce ne correspond. Essayez une autre recherche ou un autre filtre.</p>';
+  $("#nFav").textContent=favs.length;
+}
+$("#grid").onclick=e=>{
+  const im=e.target.closest(".pic img");
+  if(im){openLb(im.src,im.alt);return}
+  const t=e.target.closest("button");if(!t)return;
+  if(t.dataset.fav){const id=+t.dataset.fav;favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];save("mf-favs",favs);render()}
+  else if(t.dataset.sz){const[a,b]=t.dataset.sz.split("|");sel[a]=b;render()}
+  else if(t.dataset.cl){const[a,b]=t.dataset.cl.split("|");selC[a]=b;render()}
+  else if(t.dataset.add){const id=+t.dataset.add,p=find(id),size=sel[id]||p.sz[0],color=selC[id]||p.cl[0]||"",
+    l=cart.find(x=>x.id===id&&x.size===size&&(x.color||"")===color);
+    l?l.q++:cart.push({id,size,color,q:1});saveCart();toast(p.name+(color?" ("+color+")":"")+" ajouté au panier")}};
+
+function saveCart(){save("mf-cart",cart);drawCart()}
+function drawCart(){
+  const n=cart.reduce((a,l)=>a+l.q,0),tot=cart.reduce((a,l)=>a+l.q*find(l.id).price,0);
+  $("#nCart").textContent=n;$("#total").textContent=fmt(tot);$("#co").style.display=cart.length?"grid":"none";
+  $("#items").innerHTML=cart.length?cart.map((l,i)=>{const p=find(l.id);
+    return `<div class="li"><div><b>${esc(p.name)}</b><br><span class="pr">Taille ${esc(l.size)}${l.color?" · "+esc(l.color):""} · ${fmt(p.price)}</span></div>
+    <div class="q"><button data-i="${i}" data-d="-1" aria-label="Retirer un">−</button>${l.q}<button data-i="${i}" data-d="1" aria-label="Ajouter un">+</button></div></div>`}).join("")
+    :'<p class="empty">Votre panier est vide. Ajoutez une pièce depuis la collection.</p>';
+}
+$("#items").onclick=e=>{const b=e.target.closest("button");if(!b||!b.dataset.i)return;const l=cart[b.dataset.i];l.q+=+b.dataset.d;if(l.q<1)cart.splice(b.dataset.i,1);saveCart()};
+const open=v=>{$("#cart").classList.toggle("on",v);$("#ov").classList.toggle("on",v)};
+$("#bCart").onclick=()=>open(true);$("#xCart").onclick=$("#ov").onclick=()=>open(false);
+document.onkeydown=e=>{if(e.key==="Escape"){open(false);if(!lb.hidden)closeLb()}};
+
+$("#co").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),b=$("#order");b.disabled=true;
+  try{
+    const r=await fetch("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.get("name"),phone:f.get("phone"),address:f.get("address"),items:cart.map(l=>({id:l.id,q:l.q,size:l.color?l.size+" / "+l.color:l.size}))})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||"Erreur");
+    cart=[];saveCart();e.target.reset();
+    const wa=cfg.whatsapp?`<br><a class="btn" style="margin-top:14px" target="_blank" rel="noopener" href="https://wa.me/${esc(cfg.whatsapp)}?text=${encodeURIComponent("Bonjour, je viens de passer la commande n°"+d.id)}">Écrire sur WhatsApp</a>`:"";
+    $("#items").innerHTML=`<p class="empty">Merci ! Commande n°${d.id} enregistrée (${fmt(d.total)}). Nous vous appelons pour confirmer la livraison.${wa}</p>`;
+  }catch(err){toast(err.message)}
+  b.disabled=false};
+
+// ----- Mode sombre -----
+const root=document.documentElement, mq=matchMedia("(prefers-color-scheme: dark)");
+const isDark=()=>root.dataset.theme?root.dataset.theme==="dark":mq.matches;
+function themeIcon(){
+  const b=$("#bTheme"),d=isDark();
+  b.textContent=d?"☀":"☾";
+  b.setAttribute("aria-label",d?"Passer en mode clair":"Passer en mode sombre");
+}
+$("#bTheme").onclick=()=>{
+  const t=isDark()?"light":"dark";
+  root.dataset.theme=t;save("mf-theme",t);themeIcon();
+};
+mq.onchange=themeIcon; // suit le réglage de l'appareil tant que le visiteur n'a rien choisi
+themeIcon();
+
+// ----- Agrandissement de la photo -----
+const lb=$("#lb");
+function openLb(src,alt){
+  $("#lbImg").src=src;$("#lbImg").alt=alt;$("#lbCap").textContent=alt;
+  lb.hidden=false;document.body.style.overflow="hidden";lb.querySelector(".lb-x").focus();
+}
+function closeLb(){lb.hidden=true;document.body.style.overflow=""}
+lb.onclick=e=>{if(e.target.id!=="lbImg")closeLb()};
+
+init();
+</script>
+</body>
+</html>

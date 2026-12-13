@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<script>try{var t=JSON.parse(localStorage.getItem("mf-theme"));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<title>Tableau de bord · Maison Fatou</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+main{padding:32px 5vw;max-width:1100px;margin:0 auto}
+.box{background:var(--card);border:1px solid var(--line);padding:20px;margin-bottom:24px}
+.login{max-width:360px;margin:12vh auto;display:grid;gap:12px}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.f label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.f .chk{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.f .chk input{width:auto}
+.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row img,.row .th{width:52px;height:64px;object-fit:cover;background:var(--line);flex:none}
+.row .g{flex:1;min-width:180px}
+.mut{color:var(--mut);font-size:13px}
+.act button{padding:5px 12px;border:1px solid var(--line);margin-left:6px}
+.act .del{color:#c0392b}
+:root[data-theme="dark"] .act .del{color:#e57373}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .act .del{color:#e57373}}
+.tabs{display:flex;gap:10px;margin-bottom:22px}
+.st{width:auto}
+#msg{min-height:22px;margin-bottom:10px;color:var(--acc);font-weight:500}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">MAISON FATOU · Tableau de bord</span>
+  <a class="ic" href="index.html" target="_blank">Voir la boutique</a>
+  <button class="ic" id="bTheme" aria-label="Passer en mode sombre">☾</button>
+  <button class="ic" id="out" hidden>Se déconnecter</button>
+</header>
+
+<form class="login box" id="login" hidden>
+  <h2 style="margin:0">Connexion</h2>
+  <input name="user" placeholder="Identifiant" autocomplete="username" required>
+  <input name="password" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+  <button class="btn" type="submit">Se connecter</button>
+</form>
+
+<main id="app" hidden>
+  <div id="msg" role="status"></div>
+  <div class="tabs"><button class="chip on" data-t="p">Produits</button><button class="chip" data-t="o">Commandes<span class="badge" id="nNew">0</span></button></div>
+
+  <div id="tp">
+    <form class="box" id="pf">
+      <h2 id="ptitle" style="font-size:28px">Ajouter un produit</h2>
+      <div class="f">
+        <label>Nom<input name="name" required maxlength="100"></label>
+        <label>Pour<select name="gender"><option value="femme">Femme</option><option value="homme">Homme</option></select></label>
+        <label>Catégorie<input name="category" placeholder="Robes, Hauts, Bas…" maxlength="40"></label>
+        <label>Prix (F CFA)<input name="price" type="number" min="0" step="500" required></label>
+        <label>Tailles (séparées par des virgules)<input name="sizes" placeholder="S,M,L,XL"></label>
+        <label>Couleurs (séparées par des virgules)<input name="colors" placeholder="Rouge,Noir,Café" maxlength="200"></label>
+        <label>Photo (5 Mo max)<input name="image" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <label class="chk"><input type="checkbox" id="is_new"> Nouveau</label>
+        <label class="chk"><input type="checkbox" id="active" checked> Visible sur la boutique</label>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:10px">
+        <button class="btn" type="submit" id="save">Enregistrer</button>
+        <button class="chip" type="button" id="cancel" hidden>Annuler la modification</button>
+      </div>
+    </form>
+    <div class="box" id="plist"></div>
+  </div>
+
+  <div id="to" hidden><div class="box" id="olist"></div></div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s),fmt=n=>Number(n).toLocaleString("fr-FR")+" F CFA";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+async function api(u,o={}){const r=await fetch(u,{credentials:"same-origin",...o});const d=await r.json().catch(()=>({}));
+  if(r.status===401&&u!=="/api/login"){showLogin();throw new Error("Session expirée, reconnectez-vous.")}
+  if(!r.ok)throw new Error(d.error||"Erreur");return d}
+const json=(m,b)=>({method:m,headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+function say(m){$("#msg").textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$("#msg").textContent="",3500)}
+let prods=[],editId=null;
+
+function showLogin(){$("#login").hidden=false;$("#app").hidden=true;$("#out").hidden=true}
+async function start(){const{admin}=await api("/api/me");if(!admin)return showLogin();
+  $("#login").hidden=true;$("#app").hidden=false;$("#out").hidden=false;loadProducts();loadOrders()}
+$("#login").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
+  try{await api("/api/login",json("POST",{user:f.get("user"),password:f.get("password")}));e.target.reset();start()}catch(err){alert(err.message)}};
+$("#out").onclick=async()=>{await api("/api/logout",{method:"POST"});showLogin()};
+
+document.querySelector(".tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;
+  document.querySelectorAll(".tabs .chip").forEach(c=>c.classList.toggle("on",c.dataset.t===t));
+  $("#tp").hidden=t!=="p";$("#to").hidden=t!=="o";if(t==="o")loadOrders()};
+
+// ----- Produits -----
+async function loadProducts(){prods=await api("/api/admin/products");
+  $("#plist").innerHTML=prods.length?prods.map(p=>`<div class="row">
+    ${p.image?`<img src="/uploads/${esc(p.image)}" alt="">`:'<div class="th"></div>'}
+    <div class="g"><b>${esc(p.name)}</b> ${p.is_new?'<span class="badge">Nouveau</span>':""}<br>
+    <span class="mut">${esc(p.gender)} · ${esc(p.category)} · ${fmt(p.price)} · ${esc(String(p.sizes||"").replace("|"," · couleurs : "))||"taille unique"}${p.active?"":" · masqué"}</span></div>
+    <div class="act"><button data-e="${p.id}">Modifier</button><button class="del" data-d="${p.id}">Supprimer</button></div></div>`).join("")
+    :'<p class="mut">Aucun produit. Ajoutez le premier avec le formulaire ci-dessus.</p>'}
+$("#plist").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.e){const p=prods.find(x=>x.id==b.dataset.e),f=$("#pf");editId=p.id;
+    for(const k of["name","gender","category","price"])f[k].value=p[k]??"";
+    const[sp,cp]=String(p.sizes||"").split("|");f.sizes.value=sp||"";f.colors.value=cp??p.colors??"";
+    $("#is_new").checked=!!p.is_new;$("#active").checked=!!p.active;f.image.value="";
+    $("#ptitle").textContent="Modifier : "+p.name;$("#cancel").hidden=false;f.scrollIntoView({behavior:"smooth"})}
+  if(b.dataset.d&&confirm("Supprimer ce produit définitivement ?")){try{await api("/api/admin/products/"+b.dataset.d,{method:"DELETE"});say("Produit supprimé.");loadProducts()}catch(err){say(err.message)}}};
+function resetForm(){editId=null;$("#pf").reset();$("#active").checked=true;$("#ptitle").textContent="Ajouter un produit";$("#cancel").hidden=true}
+$("#cancel").onclick=resetForm;
+$("#pf").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);
+  const sz=String(fd.get("sizes")||"").trim(),co=String(fd.get("colors")||"").trim();
+  fd.set("sizes",co?sz+"|"+co:sz);fd.delete("colors");
+  fd.set("is_new",$("#is_new").checked?"1":"0");fd.set("active",$("#active").checked?"1":"0");
+  $("#save").disabled=true;
+  try{await api(editId?"/api/admin/products/"+editId:"/api/admin/products",{method:editId?"PUT":"POST",body:fd});
+    say(editId?"Produit modifié.":"Produit ajouté.");resetForm();loadProducts()}catch(err){say(err.message)}
+  $("#save").disabled=false};
+
+// ----- Commandes -----
+const ST={nouvelle:"Nouvelle",confirmee:"Confirmée",livree:"Livrée",annulee:"Annulée"};
+async function loadOrders(){const os=await api("/api/admin/orders");
+  $("#nNew").textContent=os.filter(o=>o.status==="nouvelle").length;
+  $("#olist").innerHTML=os.length?os.map(o=>`<div class="row"><div class="g"><b>Commande n°${o.id}</b> · ${fmt(o.total)}<br>
+    <span class="mut">${esc(o.created_at)} (UTC) · ${esc(o.name)} · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> · ${esc(o.address)||"adresse non précisée"}</span><br>
+    ${o.items.map(i=>`${i.q} × ${esc(i.name)} (${esc(i.size)}${i.color?", "+esc(i.color):""})`).join(", ")}</div>
+    <select class="st" data-o="${o.id}">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===o.status?"selected":""}>${v}</option>`).join("")}</select></div>`).join("")
+    :'<p class="mut">Aucune commande pour le moment.</p>'}
+$("#olist").onchange=async e=>{const id=e.target.dataset.o;if(!id)return;
+  try{await api("/api/admin/orders/"+id,json("PATCH",{status:e.target.value}));say("Statut mis à jour.");loadOrders()}catch(err){say(err.message)}};
+
+// ----- Mode sombre -----
+const root=document.documentElement, mq=matchMedia("(prefers-color-scheme: dark)");
+const isDark=()=>root.dataset.theme?root.dataset.theme==="dark":mq.matches;
+function themeIcon(){
+  const b=$("#bTheme"),d=isDark();
+  b.textContent=d?"☀":"☾";
+  b.setAttribute("aria-label",d?"Passer en mode clair":"Passer en mode sombre");
+}
+$("#bTheme").onclick=()=>{
+  const t=isDark()?"light":"dark";
+  root.dataset.theme=t;save("mf-theme",t);themeIcon();
+};
+mq.onchange=themeIcon;
+themeIcon();
+
+start();
+</script>
+</body>
+</html>
